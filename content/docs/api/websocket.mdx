@@ -1,0 +1,70 @@
+---
+title: Track an analysis
+description: Follow a file's analysis live over a WebSocket, from the upload to its final status. Free, and needs no API key.
+---
+
+```
+wss://api.uncoverit.org/websocket?h={sha256}
+```
+
+| Parameter | |
+| --- | --- |
+| `h` | The file's SHA-256, in either case. `hash` works too |
+
+The WebSocket reports the status of one analysis as it changes. It's how you know when to [get the report](/api/report) without polling it, and it costs nothing: no key, no requests.
+
+## Messages
+
+Each status arrives as a text message, `STATUS:args`:
+
+| Message | |
+| --- | --- |
+| `QUEUED_STATIC:<position>:<total>` | Waiting for static analysis, at `position` in a queue of `total` |
+| `QUEUED_DYNAMIC:<position>:<total>` | Waiting for a sandbox, at `position` in a queue of `total` |
+| `RESERVED:<time>` | Reserved by a website upload at `time` (UTC), which hasn't arrived yet |
+| `<STATUS>:` | Any other status, e.g. `HASHING:` or `RUNNING_DYNAMIC:` |
+
+[How analysis works](/analysis#statuses) explains every status.
+
+The first message is the current status, as soon as the socket opens. After that, the server sends every change, except queue positions: send the text `STATUS` to get the current status and position again. Doing it every 10 seconds or so also keeps proxies from closing a socket that stays quiet for a whole sandbox run.
+
+## The final status
+
+A final status (`DONE_STATIC_ONLY`, `DONE_BOTH`, `CANCELLED`, `FAILED`, `UPLOAD_EXPIRED`, `INVALID_FILE_UPLOADED`) isn't sent as a message. The server closes the socket and puts it in the **close reason**, e.g. `DONE_BOTH:`. So listen for the close event:
+
+```js
+const ws = new WebSocket(`wss://api.uncoverit.org/websocket?h=${sha256}`);
+
+const status = (message) => message.split(":")[0];
+
+ws.onmessage = (event) => {
+  console.log("now", event.data); // e.g. "QUEUED_DYNAMIC:2:5"
+};
+
+ws.onclose = (event) => {
+  const final = status(event.reason);
+  if (["DONE_STATIC_ONLY", "DONE_BOTH", "CANCELLED"].includes(final)) {
+    // the report is ready: GET /private/sample/{sha256}
+  } else if (["FAILED", "UPLOAD_EXPIRED", "INVALID_FILE_UPLOADED"].includes(final)) {
+    // the analysis ended without a report
+  } else {
+    // no status: see "When the socket won't open" and "Reconnecting"
+  }
+};
+```
+
+If the analysis had already ended when you connected, the final status comes once as a message, and then again as the close reason.
+
+## When the socket won't open
+
+The server only knows an analysis while it runs, and for 30 seconds after it ends. For any other hash, the handshake is refused with HTTP `400`: the file was never uploaded, it finished a while ago, or `h` isn't a SHA-256. [Get the report](/api/report) to find out which.
+
+A file waiting for a sandbox to come back (`DYNAMIC_ANALYSIS_DOWN`) isn't kept in memory either: the socket opens and closes straight away with `DYNAMIC_ANALYSIS_DOWN:` as the close reason. Try again in a minute or so. Its run starts by itself once a sandbox is back.
+
+## Reconnecting
+
+A socket can drop in the middle of an analysis, for example when a proxy closes it. The server doesn't hold anything against a closed socket, so open a new one: the first message tells you where the analysis is now. Back off a little between attempts.
+
+## Limits
+
+The only message the server accepts is the text `STATUS`. Anything else, a binary message, or a message of 4 KiB or more closes the socket.

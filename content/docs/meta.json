@@ -1,0 +1,13 @@
+{
+  "title": "Uncover it documentation",
+  "description": "Uncover it analyzes malware and extracts its configuration. These docs cover the paid API: uploading files, tracking their analysis and reading their reports.",
+  "pages": [
+    "index",
+    "getting-started",
+    "analysis",
+    "reports",
+    "errors",
+    "packages",
+    "api"
+  ]
+}

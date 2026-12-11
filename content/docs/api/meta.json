@@ -1,6 +1,6 @@
 {
-  "title": "API",
-  "icon": "HardDrive",
+  "title": "API reference",
+  "icon": "Braces",
   "defaultOpen": true,
-  "pages": ["packages", "manual"]
+  "pages": ["upload", "websocket", "report", "balance"]
 }

@@ -1,0 +1,85 @@
+---
+title: Reading reports
+description: What a report contains, from the hashes and tags of static analysis to the processes and network traffic of a sandbox run.
+icon: FileSearch
+---
+
+A finished report has two parts:
+
+```json
+{
+  "sha256": "2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b",
+  "static": { "fileName": "AccountGrabber.exe", "tags": [ ... ], "configs": { ... } },
+  "dynamic": [ { "overallHeat": 10, "processes": [ ... ], "httpRequests": [ ... ] } ]
+}
+```
+
+- `static` is the static analysis: the file's hashes, tags and extracted configurations.
+- `dynamic` is a list of sandbox runs, oldest first. It's empty when static analysis already extracted a configuration, or when the run was cancelled.
+
+[Get a report](/api/report) lists every field and its type. This page explains what they mean.
+
+<Callout type="error" title="Treat every string as hostile">
+  Everything in a report comes from malware: file names, URLs, command lines, configuration values and response bodies. Escape it before you render it in HTML, and never open a URL from it or run a command line from it outside a sandbox.
+</Callout>
+
+## Tags and heat
+
+`tags` say what the file is. Each tag has a `name` and a `heat` from 1 to 10, how strongly it points to malice:
+
+- A **family** (`XWORM`, ...) usually has a high heat.
+- A **category** (`RAT`, ...) comes with the family that matched it, at heat 1.
+- A **packer, installer or compiler** (`UPX`, `NSIS`, `PYINSTALLER`, ...) says how the file was built. Plenty of legitimate software is built the same way, so on its own such a tag doesn't mean the file is malicious.
+
+A sandbox run has its own `tags`: the behaviour rules that matched, and the families found in files the sample wrote or memory it dumped. Its `overallHeat` is the highest heat of any of its tags or [indicators](#indicators).
+
+## Configurations
+
+`configs` holds the extracted configurations, keyed by family:
+
+```json
+"configs": {
+  "XWORM": {
+    "C2s": "example.com",
+    "Ports": "8080",
+    "Mutex": "A9lWJ0tQCdsEozbm",
+    "Version": "XWorm V5.2"
+  }
+}
+```
+
+The fields depend on the family: one stealer has a Telegram bot token and chat ID, a RAT has hosts, ports and an encryption key. A file can have more than one, when it bundles several families. `static.configs` has what static analysis extracted, and each sandbox run's `configs` what was extracted from the files and memory of that run.
+
+## Processes
+
+`processes` lists every process that ran in the sandbox, including Windows' own background activity. `isSample` marks the ones that belong to the sample: the sample itself, what it started or injected into, and new programs outside the Windows folders.
+
+Process IDs get reused, so each process has a `fingerPrint` that's unique within the run. The rest of the report refers to processes by it:
+
+- `parentFingerPrint` and `children` build the process tree.
+- `outboundConnectionsTCP` and `outboundConnectionsUDP` are keyed by the fingerprint of the process that connected.
+- An indicator entry's `process` is a fingerprint.
+
+`decodedCmdLineArgs` is the command line decoded, for example an encoded PowerShell command.
+
+## Network
+
+| Field | What it holds |
+| --- | --- |
+| `dnsQueries` | the host names the sandbox looked up (`hostName`) |
+| `outboundConnectionsTCP`, `outboundConnectionsUDP` | `ip`, `port` and `country` (ISO code) of each connection, by process |
+| `httpRequests` | `url`, `httpMethod` and the body sent: `postBody` for a multipart form, `postBodyString` for anything else |
+
+When the sandbox saw the response to an HTTP request, the request also has `responseStatusCode`, `responseContentType` and `responseSize`. A text response (HTML, JSON, XML, JavaScript, form data) is in `responseBodyString`, cut to 64 KiB. Any other response is treated as a downloaded file: it gets `responseSha256`, and is scanned like a file the sample wrote.
+
+## Indicators
+
+`indicators` is suspicious behaviour, keyed by category (*Persistence gaining*, *Anti virtual machine*, *Crypto wallet data enumeration*, ...). Each indicator has a `description`, a `heat`, and the `entries` that triggered it: the process (as a fingerprint), and the file, registry key or other item involved.
+
+## Flagged files
+
+`flaggedFiles` lists the files written or dumped from memory during the run, and the downloaded responses, that matched a family. Each has a `filePath` (the URL, for a response) and the `tags` that matched.
+
+## Run details
+
+`metadata` describes the run itself: when it started and ended, how long it took, the settings it ran with (`runtimeConfig`), and how many events of each kind were recorded (`eventCounts`). `messages` holds the errors and warnings the sandbox raised, which explain a run that recorded less than expected.

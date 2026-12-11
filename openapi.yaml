@@ -1,72 +1,29 @@
 openapi: 3.1.0
 info:
   title: Uncover it API
-  version: 1.0.0
+  version: 2.0.0
   description: >-
-    API for submitting files for malware analysis and retrieving static
-    analysis reports.
+    Upload executables for malware analysis and fetch their reports: static
+    analysis with configuration extraction, and a sandbox run when no
+    configuration was found statically.
+  contact:
+    email: warfin@uncoverit.org
 servers:
   - url: https://api.uncoverit.org
     description: Production API
 security:
-  - Authorization: []
+  - apiKey: []
 paths:
-  /api/balance:
-    # Balance is served from the main site, not the API subdomain.
-    servers:
-      - url: https://www.uncoverit.org
-        description: Main site
-    get:
-      summary: Fetch balance
-      operationId: fetchBalance
-      description: >-
-        Fetch your current balance and expiration date
-
-
-        **Note**: The actual base URL for this request is
-        [www.uncoverit.org](https://www.uncoverit.org) not api.uncoverit.org
-      responses:
-        "200":
-          description: The request was successful, and the server has returned the
-            requested resource in the response body.
-          content:
-            application/json:
-              schema:
-                type: object
-                title: FetchBalanceOk
-                required:
-                  - requests_left
-                  - expiration_date
-                  - created_at
-                properties:
-                  created_at:
-                    type: string
-                    format: date-time
-                  requests_left:
-                    type: number
-                    minimum: 0
-                  expiration_date:
-                    type: string
-                    format: date-time
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
   /private/upload:
     post:
       summary: Upload a file
-      operationId: uploadAFile
-      description: >-
-        Upload a file to our servers for analysis.
+      operationId: uploadFile
+      description: |-
+        Upload a file for analysis. The server computes its SHA-256 and queues it: use that hash to [track the analysis](/api/websocket) and to [get the report](/api/report).
 
+        Costs one request. There's no need to check whether a file was already uploaded: when it was, the answer says so and carries the hash.
 
-        All requests decrement the amount of remaining requests by one
-
-
-        **IMPORTANT**: Please check the [websocket](/api/manual/websockets)
-        endpoint earlier to verify if the file already exists
+        Accepted files are Windows executables and DLLs (PE), Linux executables (ELF) and Windows Installer packages (MSI), up to 100 MB. The type is read from the file's contents, not its name.
       requestBody:
         required: true
         content:
@@ -79,183 +36,660 @@ paths:
                 file:
                   type: string
                   format: binary
+                  description: >-
+                    The file, with its original name. The name becomes the
+                    report's `fileName`, and the sandbox starts the file
+                    according to its extension, so keep it.
       responses:
         "200":
-          description: The request was successful, and the server has returned the
-            requested resource in the response body.
+          description: Uploaded and queued for analysis.
           content:
             application/json:
               schema:
                 type: object
-                title: UploadAFileOk
                 required:
-                  - blake3hash
+                  - sha256
                 properties:
-                  blake3hash:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+        "202":
+          description: >-
+            The file was already analyzed. Nothing was queued: [get the
+            report](/api/report) with `sha256`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - sha256
+                  - error
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  error:
                     type: string
-                    examples:
-                      - 8347c2669ff2a7d5a1c2e73171bec5c36e3ac5654699c20a622ebf24860255c8
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                error: File was already analyzed!
         "400":
-          $ref: "#/components/responses/BadRequest"
-        "409":
-          $ref: "#/components/responses/Conflict"
+          description: >-
+            With `sha256`: the same file is already queued or being analyzed,
+            because someone else uploaded it. That's not a failure, follow it
+            like your own upload. Without `sha256`: the upload was rejected,
+            `Invalid file.` for an unsupported file type or `The file is null or
+            the hash is empty!` when there's no `file` field.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  error:
+                    type: string
+              examples:
+                alreadyQueued:
+                  summary: Already queued
+                  value:
+                    sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                    error: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b was already uploaded and is in queue!
+                invalidFile:
+                  summary: Unsupported file type
+                  value:
+                    error: Invalid file.
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "413":
+          description: The file is larger than 100 MB.
+        "429":
+          $ref: "#/components/responses/QuotaExceeded"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /private/sample/{hash}:
     get:
-      summary: Static analysis report
-      operationId: staticAnalysisReport
-      description: >-
-        Fetch a static analysis report from a file's SHA-256, SHA-512 or BLAKE3
-        hash
+      summary: Get a report
+      operationId: getReport
+      description: |-
+        Get the analysis of a file by its SHA-256: its status while it's still running, or the static report and every sandbox run once it has finished.
 
+        Costs one request. A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
 
-        All requests decrement the amount of remaining requests by one
+        See [Reports](/reports) for what the fields mean.
       parameters:
-        - $ref: "#/components/parameters/hash"
+        - name: hash
+          in: path
+          required: true
+          description: The file's SHA-256, 64 hexadecimal characters, in either case.
+          schema:
+            $ref: "#/components/schemas/Sha256"
       responses:
         "200":
-          description: The request was successful, and the server has returned the
-            requested resource in the response body.
+          description: >-
+            The analysis has finished. `dynamic` is empty when static analysis
+            extracted a configuration (so the file wasn't run) or when the
+            sandbox run was cancelled.
           content:
             application/json:
               schema:
                 type: object
-                title: StaticAnalysisReportOk
                 required:
-                  - date
-                  - sha512Hash
-                  - blake3Hash
-                  - sha256Hash
-                  - sha1Hash
-                  - mD5Hash
-                  - ssDeep
-                  - fileName
-                  - sizeInBytes
-                  - staticAnalysisDuration
-                  - configs
+                  - sha256
+                  - static
+                  - dynamic
                 properties:
-                  date:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  static:
+                    $ref: "#/components/schemas/StaticReport"
+                  dynamic:
+                    type: array
+                    description: Every sandbox run of the file, oldest first.
+                    items:
+                      $ref: "#/components/schemas/DynamicRun"
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                static:
+                  date: "2026-11-26T10:00:00Z"
+                  blake3Hash: 8347c2669ff2a7d5a1c2e73171bec5c36e3ac5654699c20a622ebf24860255c8
+                  sha512Hash: 8b16496acb3c6671439588287940817892c8920249c4bc967072c537a826afb398d381ff654a196726c0763e129e24c4660dfa39cfc5e42ffa14eacf558af61a
+                  sha256Hash: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                  sha1Hash: 22dff75a842daeff1919b5fae8bcb2785193873e
+                  mD5Hash: 3e0b4724c6cb604ffef0c10dcff400de
+                  ssDeep: "3072:Xc1GZ7XaS7pNifbi+nIhROuvgGUVrYdVCQ2zrUIx0Exaa2kAHRKdey6rOaxrmKSQ:Xc1G1XJp+bzASHzwIx0tEAHREeKam"
+                  fileName: AccountGrabber.exe
+                  sizeInBytes: 270336
+                  tags:
+                    - name: RAT
+                      heat: 1
+                    - name: XWORM
+                      heat: 10
+                  configs:
+                    XWORM:
+                      C2s: example.com
+                      Ports: "8080"
+                      Mutex: A9lWJ0tQCdsEozbm
+                      Version: XWorm V5.2
+                  staticAnalysisDuration: "00:00:00.0427370"
+                dynamic: []
+        "202":
+          description: >-
+            The analysis is still running, or its sandbox run is waiting for a
+            sandbox to come back (`DYNAMIC_ANALYSIS_DOWN`). Ask again later. See
+            [statuses](/analysis#statuses).
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - sha256
+                  - status
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  status:
+                    type: string
+                    enum:
+                      - RESERVED
+                      - QUEUED_STATIC
+                      - HASHING
+                      - RUNNING_STATIC
+                      - QUEUED_DYNAMIC
+                      - RUNNING_DYNAMIC
+                      - DYNAMIC_ANALYSIS_DOWN
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                status: RUNNING_DYNAMIC
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          description: >-
+            No report exists for this hash: the file was never uploaded, or its
+            static analysis failed. This answer has no body and costs a request.
+            A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
+            and costs nothing.
+        "429":
+          $ref: "#/components/responses/QuotaExceeded"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/balance:
+    # Served by the website, not the API subdomain.
+    servers:
+      - url: https://www.uncoverit.org
+        description: Website
+    get:
+      summary: Check your balance
+      operationId: fetchBalance
+      description: |-
+        Get the requests left on your API key, and when the key was created and expires. Free: it doesn't cost a request.
+
+        Note the base URL: this one is served by the website, `www.uncoverit.org`, not by `api.uncoverit.org`.
+      responses:
+        "200":
+          description: The key's balance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - requests_left
+                  - created_at
+                  - expiration_date
+                properties:
+                  requests_left:
+                    type: integer
+                    minimum: 0
+                    description: Requests left on the key.
+                  created_at:
                     type: string
                     format: date-time
-                    description: Date the report was generated.
-                  tags:
-                    type: array
-                    items:
-                      type: object
-                      required:
-                        - name
-                        - heat
-                      properties:
-                        heat:
-                          type: number
-                          maximum: 10
-                          minimum: 1
-                        name:
-                          type: string
-                  ssDeep:
+                  expiration_date:
                     type: string
-                  configs:
-                    type: object
-                    description: >-
-                      Extracted configurations, keyed by the name of the malware
-                      family they were extracted from. The shape of each entry
-                      depends on the family.
-                    additionalProperties:
-                      type: object
-                  mD5Hash:
-                    type: string
-                  fileName:
-                    type: string
-                  sha1Hash:
-                    type: string
-                  blake3Hash:
-                    type: string
-                  sha256Hash:
-                    type: string
-                  sha512Hash:
-                    type: string
-                  sizeInBytes:
-                    type: number
-                  staticAnalysisDuration:
-                    type: string
-                    description: Duration of the static analysis.
+                    format: date-time
+                    description: The key stops working after this.
+              example:
+                requests_left: 300
+                created_at: "2026-11-26T00:31:39.381Z"
+                expiration_date: "2026-12-26T00:31:39.381Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: There's no `Authorization` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You need to provide an authorization header
+        "401":
+          description: The `Authorization` header isn't an API key (`sk_` followed by 48 lowercase hexadecimal characters).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid API key (authorization header)
         "404":
-          description: No static analysis report exists for the given hash.
-        "409":
-          $ref: "#/components/responses/Conflict"
+          description: The key doesn't exist or has expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: API key not found or expired
 components:
   securitySchemes:
-    Authorization:
+    apiKey:
       type: apiKey
       in: header
       name: Authorization
-  parameters:
-    hash:
-      in: path
-      name: hash
-      required: true
-      schema:
-        type: string
+      description: >-
+        Your API key, `sk_` followed by 48 lowercase hexadecimal characters,
+        sent as it is: no `Bearer` prefix.
+  schemas:
+    Sha256:
+      type: string
+      pattern: ^[0-9a-fA-F]{64}$
+      description: A SHA-256 in hexadecimal. The API answers with lowercase hashes.
+      examples:
+        - 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+    Tag:
+      type: object
+      required:
+        - name
+        - heat
+      properties:
+        name:
+          type: string
+          description: >-
+            A malware family (e.g. `XWORM`), a category (e.g. `RAT`) or a
+            packer, installer or compiler (e.g. `UPX`, `PYINSTALLER`).
+        heat:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: How strongly the tag points to malice, from 1 to 10.
+    Configs:
+      type: object
+      description: >-
+        Extracted configurations, keyed by the malware family they were
+        extracted for. The fields of each configuration depend on the family.
+      additionalProperties:
+        type: object
+    StaticReport:
+      type: object
+      required:
+        - date
+        - blake3Hash
+        - sha512Hash
+        - sha256Hash
+        - sha1Hash
+        - mD5Hash
+        - ssDeep
+        - fileName
+        - sizeInBytes
+        - tags
+        - staticAnalysisDuration
+      properties:
+        date:
+          type: string
+          format: date-time
+          description: When static analysis started (UTC).
+        blake3Hash:
+          type: string
+        sha512Hash:
+          type: string
+        sha256Hash:
+          type: string
+        sha1Hash:
+          type: string
+        mD5Hash:
+          type: string
+        ssDeep:
+          type: string
+        fileName:
+          type: string
+          description: The name the file was uploaded with.
+        sizeInBytes:
+          type: integer
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+        configs:
+          $ref: "#/components/schemas/Configs"
+        staticAnalysisDuration:
+          type: string
+          description: How long static analysis took, as `hh:mm:ss.fffffff`.
+    DynamicRun:
+      type: object
+      description: One run of the file in the sandbox.
+      required:
+        - machineId
+        - sha256Hash
+        - overallHeat
+        - metadata
+        - tags
+        - messages
+        - configs
+        - httpRequests
+        - outboundConnectionsTCP
+        - outboundConnectionsUDP
+        - dnsQueries
+        - flaggedFiles
+        - indicators
+        - processes
+      properties:
+        machineId:
+          type: string
+          format: uuid
+          description: The sandbox the run took place in.
+        sha256Hash:
+          type: string
+        overallHeat:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: The highest heat of any tag or indicator in the run.
+        metadata:
+          $ref: "#/components/schemas/RunMetadata"
+        tags:
+          type: array
+          description: >-
+            Detections from the run: behaviour rules that matched, and files the
+            sample wrote or memory it dumped that matched a family.
+          items:
+            $ref: "#/components/schemas/Tag"
+        messages:
+          type: array
+          description: Errors and warnings the sandbox raised during the run.
+          items:
+            type: object
+            required:
+              - message
+              - type
+            properties:
+              message:
+                type: string
+              type:
+                type: string
+        configs:
+          $ref: "#/components/schemas/Configs"
+        httpRequests:
+          type: array
+          items:
+            $ref: "#/components/schemas/HttpRequest"
+        outboundConnectionsTCP:
+          type: object
+          description: TCP connections, keyed by the fingerprint of the process that made them.
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/NetworkConnection"
+        outboundConnectionsUDP:
+          type: object
+          description: UDP connections, keyed by the fingerprint of the process that made them.
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/NetworkConnection"
+        dnsQueries:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkConnection"
+        flaggedFiles:
+          type: array
+          description: >-
+            Files written or dumped from memory during the run, and HTTP
+            responses, that matched a detection.
+          items:
+            type: object
+            required:
+              - filePath
+              - tags
+            properties:
+              filePath:
+                type: string
+                description: The file's path in the sandbox, or the URL of an HTTP response.
+              tags:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tag"
+        indicators:
+          type: object
+          description: >-
+            Suspicious behaviour, keyed by category (e.g. `Persistence
+            gaining`, `Anti virtual machine`, `Browser data enumeration`).
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/Indicator"
+        processes:
+          type: array
+          description: Every process observed during the run.
+          items:
+            $ref: "#/components/schemas/Process"
+    RunMetadata:
+      type: object
+      properties:
+        runtimeConfig:
+          type: object
+          description: The settings the run started with.
+          properties:
+            antiTrigonometry:
+              type: boolean
+            timeoutInSeconds:
+              type: integer
+            waitBeforeStartingPayloadInSeconds:
+              type: integer
+            fileType:
+              type: integer
+              description: How the file was started. 0 is PE, 1 ELF, 3 MSI and 7 DLL.
+            stubArguments:
+              type: array
+              items:
+                type: string
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        dynamicAnalysisDuration:
+          type: string
+          description: "`hh:mm:ss.fffffff`"
+        timeTakenToParseRawData:
+          type: string
+          description: "`hh:mm:ss.fffffff`"
+        timeTakenToYaraScan:
+          type: string
+          description: "`hh:mm:ss.fffffff`"
+        eventsParsedPerSecond:
+          type: number
+        filesScannedPerSecond:
+          type: number
+        eventCounts:
+          type: object
+          description: >-
+            How many events of each kind were recorded, e.g.
+            `totalEventCount`, `fileCreateEvents`, `registrySetEvents`,
+            `tcpConnectionEvents`, `spawnedProcesses`.
+          additionalProperties:
+            type: integer
+    NetworkConnection:
+      type: object
+      properties:
+        ip:
+          type: string
+        port:
+          type: integer
+        hostName:
+          type: string
+          description: The name a DNS query asked for.
+        country:
+          type: string
+          description: ISO country code of `ip`, on TCP and UDP connections.
+    HttpRequest:
+      type: object
+      required:
+        - url
+        - httpMethod
+      properties:
+        url:
+          type: string
+        hostname:
+          type: string
+        httpMethod:
+          type: string
+        postBody:
+          type: object
+          description: The fields of a multipart form body.
+          additionalProperties:
+            type: string
+        postBodyString:
+          type: string
+          description: Any other request body.
+        responseStatusCode:
+          type: integer
+          description: Set when the sandbox saw the response, like the other `response` fields.
+        responseContentType:
+          type: string
+        responseSize:
+          type: integer
+        responseBodyString:
+          type: string
+          description: A text response (HTML, JSON, XML, JavaScript, form data), cut to 64 KiB.
+        responseSha256:
+          type: string
+          description: >-
+            Any other response is treated as a file: its SHA-256. It is scanned
+            like a file the sample wrote, and listed in `flaggedFiles` with the
+            URL as its path when it matched a detection.
+    Indicator:
+      type: object
+      required:
+        - description
+        - heat
+        - entries
+      properties:
+        description:
+          type: string
+        heat:
+          type: integer
+          minimum: 1
+          maximum: 10
+        entries:
+          type: array
+          description: What triggered it.
+          items:
+            type: object
+            properties:
+              process:
+                type: string
+                description: The fingerprint of the process.
+              path:
+                type: string
+              flaggedItem:
+                type: string
+    Process:
+      type: object
+      required:
+        - pid
+        - heat
+        - fingerPrint
+        - parentFingerPrint
+        - children
+      properties:
+        pid:
+          type: integer
+        path:
+          type: string
+        parentPid:
+          type: integer
+        parentPath:
+          type: string
+        cmdLineArgs:
+          type: string
+        decodedCmdLineArgs:
+          type: string
+          description: The command line decoded, e.g. an encoded PowerShell command.
+        heat:
+          type: integer
+          minimum: 1
+          maximum: 10
+        timestamp:
+          type: integer
+          description: When the process started.
+        fingerPrint:
+          type: string
+          description: >-
+            Identifies the process within the run (process IDs get reused). The
+            key of `outboundConnectionsTCP` and `outboundConnectionsUDP`, and
+            what `children` and indicator entries refer to.
+        parentFingerPrint:
+          type: string
+        children:
+          type: array
+          description: The fingerprints of the processes this one started.
+          items:
+            type: string
+        isSample:
+          type: boolean
+          description: >-
+            Whether the process belongs to the sample: the sample, what it
+            started or injected into, and new programs outside the Windows
+            folders. The rest is Windows' own activity. Missing in older
+            reports.
   responses:
-    BadRequest:
-      description: The server could not understand the request due to invalid syntax.
-        The client should modify the request and try again.
+    InvalidApiKey:
+      description: >-
+        The `Authorization` header is missing, isn't an API key, or the key
+        doesn't exist or has expired. Not charged.
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - error
-            properties:
-              error:
-                type: string
-    Unauthorized:
-      description: Authentication failed. The API key is missing, invalid, or expired.
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Invalid API key
+    QuotaExceeded:
+      description: The key has no requests left. Not charged.
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - error
-            properties:
-              error:
-                type: string
-    NotFound:
-      description: The requested resource could not be found.
-      content:
-        application/json:
-          schema:
-            type: object
-            required:
-              - error
-            properties:
-              error:
-                type: string
-    Conflict:
-      description: The request could not be completed due to a conflict with the
-        current state of the resource. Resolve the conflict and try again.
-      content:
-        application/json:
-          schema:
-            type: object
-            required:
-              - error
-            properties:
-              error:
-                type: string
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Quota exceeded. Please buy a new plan.
     InternalServerError:
-      description: The server encountered an unexpected condition that prevented it
-        from fulfilling the request. Report the issue to the support team if it
-        persists.
+      description: Something failed on our side, and we were told. The request is refunded.
       content:
         application/json:
           schema:
-            type: object
-            required:
-              - error
-            properties:
-              error:
-                type: string
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Internal server error, please let us know
+    Unavailable:
+      description: >-
+        The API is unavailable, for example during maintenance. The request
+        isn't charged (or is refunded): try again later.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Service unavailable, please try again later

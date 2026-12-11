@@ -5,7 +5,8 @@ import { generate as DefaultImage, getImageResponseOptions } from "@/lib/mono";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-export const revalidate = false;
+export const dynamic = "force-static";
+export const dynamicParams = false;
 
 // Read once and share across every generated image, the same way the fonts in
 // `@/lib/mono` are.

@@ -1,0 +1,44 @@
+---
+title: Errors
+description: Every error the API answers with, whether it costs a request, and what to do about it.
+icon: TriangleExclamationPoint
+---
+
+Errors come back as JSON with an `error` message, unless noted:
+
+```json
+{ "error": "Invalid API key" }
+```
+
+Use the status code to decide what to do. The messages are meant for people and may change.
+
+## Status codes
+
+| Status | Meaning | Charged | What to do |
+| --- | --- | --- | --- |
+| `400` | The upload was refused: `Invalid file.` (unsupported type) or no `file` field. A `400` **with** `sha256` isn't an error, see [below](#answers-that-arent-errors) | Yes | Fix the request |
+| `401` | No key, a malformed key, or a key that doesn't exist or has expired | No | Check the `Authorization` header: the key alone, no `Bearer` |
+| `404` | No report for this hash (empty body), or `{"error": "Not found"}`: not a SHA-256, or a path or method the API doesn't have | Only with an empty body | Check the hash, or upload the file |
+| `413` | The file is larger than 100 MB | | Don't send it |
+| `429` | The key has no requests left | No | Wait for the subscription to renew, or [change plan](https://www.uncoverit.org/api) |
+| `500` | Something failed on our side. We're told automatically | Refunded | Retry later, and email us if it keeps happening |
+| `502`, `503` | The API is unavailable, for example during maintenance or a power cut | Refunded | Retry with backoff |
+
+[Check your balance](/api/balance) has its own answers: `400` without an `Authorization` header, `401` for a malformed key and `404` for a key that doesn't exist or has expired.
+
+## Answers that aren't errors
+
+Some answers to [Upload a file](/api/upload) look like errors but tell you where the file is. They all carry its `sha256`:
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| `202` with `"File was already analyzed!"` | A report already exists | [Get the report](/api/report) |
+| `400` with `"… was already uploaded and is in queue!"` | Someone else uploaded the same file and it's being analyzed | [Track it](/api/websocket) like your own upload |
+
+And from [Get a report](/api/report), a `202` means the analysis is still running: ask again later, or better, wait on the WebSocket.
+
+## Retrying
+
+- Retry `500`, `502` and `503` with a growing delay. They're refunded, so retrying costs nothing until one succeeds.
+- Don't retry `400`, `401`, `413` or `429`: the same request gets the same answer.
+- A dropped WebSocket costs nothing to reopen. See [Track an analysis](/api/websocket#reconnecting).

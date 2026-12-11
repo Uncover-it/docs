@@ -1,0 +1,103 @@
+---
+title: Getting started
+description: Get an API key, learn what costs a request, and analyze your first file.
+icon: Rocket
+---
+
+## Get an API key
+
+API access is a monthly subscription. Pick a plan on the [API page](https://www.uncoverit.org/api) and your key is emailed to you: `sk_` followed by 48 hexadecimal characters.
+
+| Plan | Requests per month | About |
+| --- | --- | --- |
+| Tier 1 | 300 | 150 files |
+| Tier 2 | 600 | 300 files |
+| Tier 3 | 2,000 | 1,000 files |
+| Enterprise | Custom | |
+
+- Each month, when the subscription renews, the key's requests are reset to the plan's amount (unused ones don't carry over), and the key is extended to the end of the new month.
+- Changing plan mid-month adds or removes the difference between the two plans, and keeps the key's expiry date.
+- When a subscription ends, its key stops working at the end of the month it was paid for.
+
+[Check your balance](/api/balance) at any time to see how many requests are left and when the key expires. For crypto payments, free trials or a custom plan, email [warfin@uncoverit.org](mailto:warfin@uncoverit.org).
+
+<Callout type="warn" title="Keep the key on your server">
+  Anyone who has your key can spend its requests. Call the API from your backend, never from a browser or an app you ship.
+</Callout>
+
+## What costs a request
+
+| Call | Cost |
+| --- | --- |
+| [Upload a file](/api/upload) | 1 request |
+| [Get a report](/api/report) | 1 request |
+| [Track an analysis](/api/websocket) on the WebSocket | free |
+| [Check your balance](/api/balance) | free |
+
+So a file costs **two requests**: one to upload it, and one to fetch its report once the WebSocket says the analysis is done. Polling the report instead costs a request every time you ask.
+
+A request that fails on our side (a `5xx` answer) is refunded, and one refused because of the key (`401`) or an empty balance (`429`) isn't charged. Everything else is. See [Errors](/errors) for every answer.
+
+## Analyze your first file
+
+The [npm](/packages/npm) and [PyPI](/packages/pypi) packages do all of this for you. Here is what they do, step by step.
+
+<Steps>
+<Step>
+
+### Upload the file
+
+Send it as `multipart/form-data`, with your key in the `Authorization` header. Keep the file's real name: the sandbox starts the file according to its extension.
+
+```bash
+curl https://api.uncoverit.org/private/upload \
+  -H "Authorization: $UNCOVERIT_API_KEY" \
+  -F "file=@AccountGrabber.exe"
+```
+
+```json
+{ "sha256": "2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b" }
+```
+
+The answer carries the file's SHA-256 whether it was queued (`200`), already analyzed (`202`) or already being analyzed for someone else (`400` with `sha256`). Use that hash from now on. See [Upload a file](/api/upload).
+
+</Step>
+<Step>
+
+### Wait for the analysis to finish
+
+Open a WebSocket for the hash. It sends each status as the analysis moves on, and closes with the final status as its close reason. It needs no key and costs nothing.
+
+```js
+const ws = new WebSocket(`wss://api.uncoverit.org/websocket?h=${sha256}`);
+
+ws.onmessage = (event) => console.log("status", event.data); // e.g. QUEUED_DYNAMIC:2:5
+ws.onclose = (event) => console.log("finished with", event.reason); // e.g. DONE_BOTH:
+```
+
+Static analysis is done in about a second. When it extracts no configuration, the file runs in the sandbox for up to 10 minutes, plus however long it waits in the queue. See [Track an analysis](/api/websocket) for every status and edge case.
+
+</Step>
+<Step>
+
+### Get the report
+
+Once the socket closes with `DONE_STATIC_ONLY`, `DONE_BOTH` or `CANCELLED`, fetch the report once:
+
+```bash
+curl https://api.uncoverit.org/private/sample/2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b \
+  -H "Authorization: $UNCOVERIT_API_KEY"
+```
+
+It holds the static report and every sandbox run. [Reports](/reports) explains what's in them, and [Get a report](/api/report) lists every field.
+
+</Step>
+</Steps>
+
+## Before you upload
+
+- **Reports are public.** Anyone who has a file's hash can read its report, including its file name, at `uncoverit.org/results/{sha256}`, and search engines may index it. Don't upload files that contain personal data, credentials or anything confidential.
+- **One report per file.** A file is analyzed once, the first time anyone uploads it. Uploading it again doesn't run it again: you get the existing report.
+- **Supported files** are Windows executables and DLLs (PE), Linux executables (ELF) and Windows Installer packages (MSI), up to 100 MB. Anything else, such as archives and scripts, is refused.
+
+The [privacy policy](https://www.uncoverit.org/privacy) has the details, including what we share with the services malware abuses for its servers.
