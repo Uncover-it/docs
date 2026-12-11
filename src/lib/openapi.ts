@@ -1,6 +1,6 @@
 import { createOpenAPI } from "fumadocs-openapi/server";
 
 export const openapi = createOpenAPI({
-  // local schema file (resolved from the project root); can also be an external URL.
+  // Resolved from the project root. The API reference pages are generated from it.
   input: ["./openapi.yaml"],
 });

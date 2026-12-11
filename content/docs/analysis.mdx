@@ -1,0 +1,62 @@
+---
+title: How analysis works
+description: The two stages a file goes through, how long they take, and every status it can have on the way.
+icon: Workflow
+---
+
+Every file goes through **static analysis** first. **Dynamic analysis** only runs when static analysis couldn't extract a configuration, because a configuration is what both stages are after.
+
+```
+POST /private/upload
+└─ QUEUED_STATIC → HASHING → RUNNING_STATIC
+   ├─ configuration found ──► DONE_STATIC_ONLY
+   ├─ analysis failed ──────► FAILED (no report)
+   └─ no configuration ─────► QUEUED_DYNAMIC → RUNNING_DYNAMIC
+      ├─ run finished ──────► DONE_BOTH
+      ├─ no sandbox ────────► DYNAMIC_ANALYSIS_DOWN, resumes later
+      └─ failed 4 times ────► CANCELLED
+```
+
+## Static analysis
+
+1. **Hashing.** The file's SHA-512, SHA-1, MD5, BLAKE3 and ssdeep are computed.
+2. **Signatures.** The file is matched against our rules for its type (PE, ELF or MSI). Each rule that matches adds [tags](/reports#tags-and-heat): the family, and what kind of malware it is (`RAT`, ...) or how it was packed.
+3. **Unpacking.** A UPX-packed file is unpacked and matched again. A PyInstaller executable has its Python entry point extracted and matched against our Python rules.
+4. **Extraction.** Every family that matched runs its configuration extractor on the file.
+
+Static analysis usually takes well under a second. If it extracted a configuration, the analysis ends here with `DONE_STATIC_ONLY`.
+
+## Dynamic analysis
+
+The file runs in a sandboxed Windows virtual machine for up to **10 minutes**. The sandbox reaches the internet through Cloudflare WARP, and HTTPS traffic is decrypted so it can be recorded. The run records:
+
+- every process that starts, with its command line and parent, and which of them belong to the sample
+- HTTP requests and their responses, DNS queries, and TCP and UDP connections with the country of each address
+- suspicious behaviour, grouped into categories such as *Persistence gaining*, *Anti virtual machine* or *Browser data enumeration*
+- the files the sample writes, the files it downloads and the memory it unpacks itself into, scanned with the same signatures, with configurations extracted from them
+
+A file waits in the queue for a free sandbox first. Sandboxes are shared by every user and handed out in upload order, so the wait depends on how busy we are: the [WebSocket](/api/websocket) tells you the file's position.
+
+If no sandbox can be reached, the file is parked as `DYNAMIC_ANALYSIS_DOWN` and its run starts by itself once one is back. If its run fails 4 times, the file ends as `CANCELLED` and keeps its static report.
+
+## Statuses
+
+The [WebSocket](/api/websocket) sends these as they change, and [Get a report](/api/report) answers with the current one (`202`) until the analysis has finished.
+
+| Status | Final | Meaning |
+| --- | --- | --- |
+| `RESERVED` | | The hash was reserved by a website upload that hasn't arrived yet |
+| `QUEUED_STATIC` | | Waiting for static analysis |
+| `HASHING` | | Computing the hashes |
+| `RUNNING_STATIC` | | Static analysis is running |
+| `QUEUED_DYNAMIC` | | Static analysis is done, and the file is waiting for a sandbox |
+| `RUNNING_DYNAMIC` | | Running in a sandbox |
+| `DYNAMIC_ANALYSIS_DOWN` | | No sandbox is reachable. The run starts by itself once one is back |
+| `DONE_STATIC_ONLY` | Yes | Finished: static analysis extracted a configuration |
+| `DONE_BOTH` | Yes | Finished: static analysis and a sandbox run |
+| `CANCELLED` | Yes | The sandbox run failed repeatedly. The static report is kept |
+| `FAILED` | Yes | Static analysis failed. There is no report |
+| `INVALID_FILE_UPLOADED` | Yes | The file isn't a supported type. Website uploads only: the API refuses the upload instead |
+| `UPLOAD_EXPIRED` | Yes | A website upload reserved the hash but never arrived. Upload the file yourself |
+
+After `DONE_STATIC_ONLY`, `DONE_BOTH` and `CANCELLED` there is a report to fetch. After the others there isn't.

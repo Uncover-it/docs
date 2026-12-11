@@ -1,71 +1,72 @@
-# Sample workflow for building and deploying a Next.js site to GitHub Pages
+# Builds the static export and deploys it to GitHub Pages. Pull requests are built and linted, not deployed.
 #
-# To get started with Next.js see: https://nextjs.org/docs/getting-started
-#
-name: Deploy Next.js site to Pages
+# Don't add actions/configure-pages with `static_site_generator: next`: it only edits next.config.js, .cjs or .mjs, so it
+# writes a blank next.config.js, which Next loads instead of next.config.ts and so drops createMDX(). next.config.ts already
+# sets `output: "export"` and unoptimized images, and the custom domain needs no basePath.
+name: Deploy to GitHub Pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
     branches: ["master"]
-
-  # Allows you to run this workflow manually from the Actions tab
+  pull_request:
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
-  # Build job
   build:
     runs-on: ubuntu-latest
+    # A new push to a pull request cancels its running build. Builds of master always finish.
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        name: Install bun
+        with:
+          # Nothing here pushes, so the token isn't left in .git/config for the dependencies' code to read.
+          persist-credentials: false
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - name: Setup Pages
-        # No `static_site_generator: next` on purpose: that option rewrites next.config
-        # to inject basePath, dropping our createMDX() wrapper (=> ".mdx Unknown module type").
-        # output: "export" is already set in next.config.ts, and the custom domain needs no basePath.
-        uses: actions/configure-pages@v6
       - name: Restore cache
         uses: actions/cache@v6
         with:
-          path: |
-            .next/cache
-          # Generate a new cache whenever packages or source files change.
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/bun.lock') }}-${{ hashFiles('**/*.[jt]s', '**/*.[jt]sx') }}
-          # If source files changed but packages didn't, rebuild from a prior cache.
+          # Turbopack's build cache.
+          path: .next/cache
+          # A new cache is saved whenever the dependencies, the code or the content change.
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('bun.lock') }}-${{ hashFiles('src/**', 'content/**', 'openapi.yaml', 'next.config.ts') }}
           restore-keys: |
-            ${{ runner.os }}-nextjs-${{ hashFiles('**/bun.lock') }}-
+            ${{ runner.os }}-nextjs-${{ hashFiles('bun.lock') }}-
       - name: Install dependencies
-        run: bun install
-      - name: Build with Next.js
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      # `next build` also type-checks.
+      - name: Build
         run: bun run build
       - name: Upload artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./out
 
-  # Deployment job
   deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time. A queued one replaces an older queued one, but never cancels one in progress.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

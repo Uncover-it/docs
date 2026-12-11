@@ -1,0 +1,119 @@
+---
+title: npm
+description: The official client for JavaScript and TypeScript. Uploads files, waits for their analysis and fetches their reports.
+---
+
+```npm
+npm i uncoverit
+```
+
+Version 1.3 and later. Needs Node.js 22 or newer (or any runtime with the global `fetch`, `WebSocket` and `crypto.subtle`). It ships its own TypeScript types.
+
+<Callout type="warn">
+  Only call these functions on your server. Your API key would be visible to anyone in a browser.
+</Callout>
+
+## Analyze a file
+
+```ts
+import { readFile } from "node:fs/promises";
+import { upload, waitForReport } from "uncoverit";
+
+const apiKey = process.env.UNCOVERIT_API_KEY!;
+const file = new File([await readFile("AccountGrabber.exe")], "AccountGrabber.exe");
+
+const { sha256, status } = await upload(apiKey, file);
+// "QUEUED", "ALREADY_ANALYZED" or "ALREADY_QUEUED"
+
+const report = await waitForReport(apiKey, sha256, {
+  onStatus: (status, args) => console.log(status, args), // e.g. "QUEUED_DYNAMIC" ["2", "5"]
+});
+
+console.log(report?.static.configs);
+console.log(report?.dynamic.map((run) => run.overallHeat));
+```
+
+This costs two requests: the upload, and the one report fetch at the end. `waitForReport` waits on the free [WebSocket](/api/websocket) in between.
+
+## Functions
+
+### `upload(apiKey, file)`
+
+[Uploads a file](/api/upload). `file` is a `File`, or a `Blob` with a `name`. It checks the size (100 MB at most) and the type (PE, ELF or MSI) before sending anything, so an unsupported file costs nothing.
+
+Returns `{ sha256, status }`, where `status` is:
+
+| `status` | |
+| --- | --- |
+| `QUEUED` | Uploaded and queued |
+| `ALREADY_ANALYZED` | A report already exists: fetch it with `report` |
+| `ALREADY_QUEUED` | Someone else uploaded the same file and it's being analyzed: wait for it with `waitForReport` |
+
+There's no need to call `exists` first.
+
+### `waitForReport(apiKey, sha256, options?)`
+
+Waits for the analysis to end on the WebSocket, then fetches the report once. It reconnects when the socket drops, waits out `DYNAMIC_ANALYSIS_DOWN`, and asks for the queue position every 10 seconds.
+
+| Option | Default | |
+| --- | --- | --- |
+| `timeoutMs` | 20 minutes | Gives up with an `Error` after this long |
+| `onStatus` | | Called with every status and its arguments, e.g. `("QUEUED_DYNAMIC", ["2", "5"])` for position 2 of 5 |
+| `cache` | `false` | See [caching](#caching) |
+
+Returns the finished report, or `null` when the hash is unknown. Throws an `UncoveritAnalysisError` when the analysis ends without a report (`FAILED`, `INVALID_FILE_UPLOADED` or `UPLOAD_EXPIRED`), with the status in `error.status`.
+
+### `report(apiKey, sha256, options?)`
+
+[Gets the report](/api/report) once. Returns:
+
+- the finished report, with `status: "DONE"`, `static` and `dynamic`
+- `{ sha256, status }` while the analysis is still running, e.g. `status: "RUNNING_DYNAMIC"`: ask again later, or use `waitForReport`
+- `null` when the hash is unknown, or its analysis failed
+
+```ts
+const data = await report(apiKey, sha256);
+
+if (data?.status === "DONE") {
+  console.log(data.static.tags, data.dynamic);
+}
+```
+
+### `fetchBalance(apiKey)`
+
+[Checks your balance](/api/balance), for free. Returns `requests_left`, `created_at` and `expiration_date` (the dates as `Date` objects).
+
+### `exists(apiKey, file)`
+
+Whether a file was already uploaded (analyzed, or being analyzed). `file` is a `File`, a `Blob` or a SHA-256. It fetches the report to find out, so it costs a request, and `upload` already tells you the same thing.
+
+## Caching
+
+Each `report` call is a billed request. Finished reports never change, so you can keep them in memory and serve repeat calls for the same API key and hash without paying again:
+
+```ts
+await report(apiKey, sha256, { cache: true });
+await waitForReport(apiKey, sha256, { cache: true });
+```
+
+Only finished reports are cached. The cache is off by default, so that you don't store reports twice if you keep your own. In a long-running process, `clearReportCache()` frees it.
+
+## Types
+
+```ts
+import type {
+  BalanceResponseType,
+  UploadResponseType,
+  ReportType, // FinishedReportType | PendingReportType
+  FinishedReportType,
+  StaticAnalysisDataType,
+  DynamicAnalysisDataType,
+  JobStatus,
+} from "uncoverit";
+```
+
+Every field is explained in [Reading reports](/reports). Everything in a report comes from malware: treat every string as untrusted.
+
+## Errors
+
+Other failures (an invalid key, no requests left, the API being unavailable) throw an `Error` whose message has the status code and the API's own message. See [Errors](/errors).

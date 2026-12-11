@@ -1,53 +1,42 @@
 ---
-title: API
-description: With the API, you can upload and analyze files without needing to visit the website.
+title: API reference
+description: Base URLs, authentication and conventions of the Uncover it API, and every endpoint it has.
 ---
 
-## Getting Started
+## Endpoints
 
-To begin with, you will require an [api key](https://www.uncoverit.org/api).
+| Endpoint | | Cost |
+| --- | --- | --- |
+| [`POST /private/upload`](/api/upload) | Upload a file for analysis | 1 request |
+| [`wss://…/websocket?h={sha256}`](/api/websocket) | Track an analysis live | free |
+| [`GET /private/sample/{sha256}`](/api/report) | Get a file's status or report | 1 request |
+| [`GET /api/balance`](/api/balance) | Check your balance | free |
 
-Uncover it provides 3 public tiers along with special plans for those who need more requests
+The [OpenAPI document](https://github.com/Uncover-it/docs/blob/master/openapi.yaml) describes the HTTP endpoints, for code generators and API clients.
 
-<Tabs items={['Tier 1', 'Tier 2', 'Tier 3', 'Enterprise']}>
-  <Tab value="Tier 1">300 Requests ~ 150 Files</Tab>
-  <Tab value="Tier 2">600 Requests ~ 300 Files</Tab>
-  <Tab value="Tier 3">2000 Requests ~ 1000 Files</Tab>
-  <Tab value="Enterprise">Custom as required</Tab>
-</Tabs>
+## Base URLs
 
-<Callout type="warn">
-    Note that Uncover it does not provide API access for free
-</Callout>
+| | |
+| --- | --- |
+| Uploads and reports | `https://api.uncoverit.org` |
+| WebSocket | `wss://api.uncoverit.org` |
+| Balance | `https://www.uncoverit.org`, served by the website |
 
-Since each file upload takes one request and each report fetch takes one request, if used correctly the API will only use 2 requests per file.
+## Authentication
 
-The API key will **automatically expire after one month of purchase unless renewed within time**. You will need to buy a fresh one to keep using our service.
+Send your API key in the `Authorization` header, as it is:
 
-## Usage
+```http
+Authorization: sk_0123456789abcdef0123456789abcdef0123456789abcdef
+```
 
-### Limits
+There's no `Bearer` prefix. The WebSocket needs no key: don't put one in its URL, where it would end up in logs.
 
-Uncover it currently **only** supports files that are:
-- .exe, .msi, .elf or .bin
-- Under 100MiB
+Call the API from your server. A key in a browser or an app you ship can be read and spent by anyone.
 
-### Using a package (recommended)
+## Conventions
 
-All packages come with type-safety, automatic caching, error handling and will make sure you don't accidentally lose out on precious usage
-
-<Cards>
-    <Card title="NPM" href="/api/packages/npm"/>
-    <Card title="PyPI" href="/api/packages/pypi"/>
-</Cards>
-
-### Manual
-
-Manually make connections with the API. Ensure memoization rules are in place properly so you don't waste requests and don't be shy to reach out if you need any help
-
-<Cards>
-    <Card title="Fetch Balance" description="Fetches balance and expiration date" href="/api/manual/fetch-balance"/>
-    <Card title="Check if a file already exists" description="Check whether a file has been analyzed before spending a request uploading it" href="/api/manual/websockets"/>
-    <Card title="Upload a file" description="Upload a file to our servers for analysis" href="/api/manual/upload-file"/>
-    <Card title="Fetch static analysis report" description="Fetch a static analysis report from a file's SHA-256, SHA-512 or BLAKE3 hash" href="/api/manual/static-analysis-report"/>
-</Cards>
+- **Hashes** are SHA-256, 64 hexadecimal characters. You can send them in either case. The API always answers with lowercase.
+- **JSON** field names are camelCase, except in [Check your balance](/api/balance). Fields with no value are left out rather than sent as `null`.
+- **Durations** such as `staticAnalysisDuration` are strings, `hh:mm:ss.fffffff`. **Dates** are ISO 8601, in UTC.
+- **Files** are at most 100 MB, and must be Windows executables or DLLs (PE), Linux executables (ELF) or Windows Installer packages (MSI).
