@@ -60,17 +60,32 @@ If the analysis had already ended when you connected, the final status comes onc
 Static analysis saves its report before the file moves on to the sandbox. So as soon as a message says `QUEUED_DYNAMIC`, `RUNNING_DYNAMIC` or `DYNAMIC_ANALYSIS_DOWN`, or a final status that has a report arrives, [Get the static report](/api/static-report) answers with it, while the socket stays open for the rest:
 
 ```js
+const withStaticReport = [
+  "QUEUED_DYNAMIC", "RUNNING_DYNAMIC", "DYNAMIC_ANALYSIS_DOWN",
+  "DONE_STATIC_ONLY", "DONE_BOTH", "CANCELLED",
+];
 let fetchedStatic = false;
 
-ws.onmessage = (event) => {
-  if (!fetchedStatic && ["QUEUED_DYNAMIC", "RUNNING_DYNAMIC"].includes(status(event.data))) {
-    fetchedStatic = true;
-    // GET /private/sample/{sha256}/static
+const fetchStatic = (message) => {
+  if (fetchedStatic || !withStaticReport.includes(status(message))) return;
+  fetchedStatic = true;
+  // GET /private/sample/{sha256}/static
+};
+
+ws.onmessage = (event) => fetchStatic(event.data);
+
+ws.onclose = (event) => {
+  // the socket can close before any message, e.g. with DYNAMIC_ANALYSIS_DOWN:
+  fetchStatic(event.reason);
+
+  if (status(event.reason) === "DONE_BOTH") {
+    // GET /private/sample/{sha256}/dynamic
   }
+  // FAILED, UPLOAD_EXPIRED and INVALID_FILE_UPLOADED end without a report, as above
 };
 ```
 
-Then, once the socket closes with a final status, fetch the sandbox runs with [Get the sandbox runs](/api/dynamic-report).
+Once the socket closes with `DONE_BOTH`, fetch the sandbox runs with [Get the sandbox runs](/api/dynamic-report). `DONE_STATIC_ONLY` and `CANCELLED` have none, so the static report is all there is.
 
 ## When the socket won't open
 
