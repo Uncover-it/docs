@@ -30,11 +30,11 @@ API access is a monthly subscription. Pick a plan on the [API page](https://www.
 | Call | Cost |
 | --- | --- |
 | [Upload a file](/api/upload) | 1 request |
-| [Get a report](/api/report) | 1 request |
+| [Get a report](/api/report), or only [its static](/api/static-report) or [its dynamic](/api/dynamic-report) part | 1 request |
 | [Track an analysis](/api/websocket) on the WebSocket | free |
 | [Check your balance](/api/balance) | free |
 
-So a file costs **two requests**: one to upload it, and one to fetch its report once the WebSocket says the analysis is done. Polling the report instead costs a request every time you ask.
+So a file costs **two requests**: one to upload it, and one to fetch its report once the WebSocket says the analysis is done. Polling the report instead costs a request every time you ask. Fetching the static report first and the sandbox runs later costs one more.
 
 A request that fails on our side (a `5xx` answer) is refunded, and one refused because of the key (`401`) or an empty balance (`429`) isn't charged. Everything else is. See [Errors](/errors) for every answer.
 
@@ -90,6 +90,10 @@ curl https://api.uncoverit.org/private/sample/2c2751b069c34f810f152dd13b6c527d20
 ```
 
 It holds the static report and every sandbox run. [Reports](/reports) explains what's in them, and [Get a report](/api/report) lists every field.
+
+<Callout title="Don't want to wait for the sandbox?">
+  The static report is ready as soon as the socket reports `QUEUED_DYNAMIC`, usually seconds after the upload. Fetch it then with [Get the static report](/api/static-report), and the sandbox runs later with [Get the sandbox runs](/api/dynamic-report).
+</Callout>
 
 </Step>
 </Steps>

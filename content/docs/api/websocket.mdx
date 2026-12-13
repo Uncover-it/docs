@@ -55,6 +55,23 @@ ws.onclose = (event) => {
 
 If the analysis had already ended when you connected, the final status comes once as a message, and then again as the close reason.
 
+## The static report first
+
+Static analysis saves its report before the file moves on to the sandbox. So as soon as a message says `QUEUED_DYNAMIC`, `RUNNING_DYNAMIC` or `DYNAMIC_ANALYSIS_DOWN`, or a final status that has a report arrives, [Get the static report](/api/static-report) answers with it, while the socket stays open for the rest:
+
+```js
+let fetchedStatic = false;
+
+ws.onmessage = (event) => {
+  if (!fetchedStatic && ["QUEUED_DYNAMIC", "RUNNING_DYNAMIC"].includes(status(event.data))) {
+    fetchedStatic = true;
+    // GET /private/sample/{sha256}/static
+  }
+};
+```
+
+Then, once the socket closes with a final status, fetch the sandbox runs with [Get the sandbox runs](/api/dynamic-report).
+
 ## When the socket won't open
 
 The server only knows an analysis while it runs, and for 30 seconds after it ends. For any other hash, the handshake is refused with HTTP `400`: the file was never uploaded, it finished a while ago, or `h` isn't a SHA-256. [Get the report](/api/report) to find out which.

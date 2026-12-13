@@ -122,14 +122,11 @@ paths:
 
         Costs one request. A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
 
+        To get the static report while the sandbox run is still going, use [Get the static report](/api/static-report) instead.
+
         See [Reports](/reports) for what the fields mean.
       parameters:
-        - name: hash
-          in: path
-          required: true
-          description: The file's SHA-256, 64 hexadecimal characters, in either case.
-          schema:
-            $ref: "#/components/schemas/Sha256"
+        - $ref: "#/components/parameters/Hash"
       responses:
         "200":
           description: >-
@@ -180,9 +177,68 @@ paths:
                   staticAnalysisDuration: "00:00:00.0427370"
                 dynamic: []
         "202":
+          $ref: "#/components/responses/StillRunning"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NoReport"
+        "429":
+          $ref: "#/components/responses/QuotaExceeded"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /private/sample/{hash}/static:
+    get:
+      summary: Get the static report
+      operationId: getStaticReport
+      description: |-
+        Get the static report of a file by its SHA-256, as soon as static analysis is done: usually within seconds of the upload, while the sandbox run may still be going.
+
+        Costs one request. A `202` means static analysis hasn't finished yet. Rather than polling, [wait on the WebSocket](/api/websocket) until it reports `QUEUED_DYNAMIC` or a later status, then call this once. Get the sandbox runs later with [Get the sandbox runs](/api/dynamic-report).
+
+        See [Reports](/reports) for what the fields mean.
+      parameters:
+        - $ref: "#/components/parameters/Hash"
+      responses:
+        "200":
           description: >-
-            The analysis is still running, or its sandbox run is waiting for a
-            sandbox to come back (`DYNAMIC_ANALYSIS_DOWN`). Ask again later. See
+            Static analysis has finished. This is final, whatever the sandbox
+            run is doing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - sha256
+                  - static
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  static:
+                    $ref: "#/components/schemas/StaticReport"
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                static:
+                  date: "2026-11-26T10:00:00Z"
+                  sha256Hash: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                  fileName: AccountGrabber.exe
+                  sizeInBytes: 270336
+                  tags:
+                    - name: RAT
+                      heat: 1
+                    - name: XWORM
+                      heat: 10
+                  configs:
+                    XWORM:
+                      C2s: example.com
+                      Ports: "8080"
+                  staticAnalysisDuration: "00:00:00.0427370"
+        "202":
+          description: >-
+            Static analysis is still running. Ask again later. See
             [statuses](/analysis#statuses).
           content:
             application/json:
@@ -201,20 +257,96 @@ paths:
                       - QUEUED_STATIC
                       - HASHING
                       - RUNNING_STATIC
-                      - QUEUED_DYNAMIC
-                      - RUNNING_DYNAMIC
-                      - DYNAMIC_ANALYSIS_DOWN
               example:
                 sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
-                status: RUNNING_DYNAMIC
+                status: RUNNING_STATIC
         "401":
           $ref: "#/components/responses/InvalidApiKey"
         "404":
+          $ref: "#/components/responses/NoReport"
+        "429":
+          $ref: "#/components/responses/QuotaExceeded"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /private/sample/{hash}/dynamic:
+    get:
+      summary: Get the sandbox runs
+      operationId: getDynamicReport
+      description: |-
+        Get every sandbox run of a file by its SHA-256, once the whole analysis has finished. It's [Get a report](/api/report) without the static report: use it after [Get the static report](/api/static-report).
+
+        Costs one request. A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
+
+        See [Reports](/reports#processes) for what the fields mean.
+      parameters:
+        - $ref: "#/components/parameters/Hash"
+      responses:
+        "200":
           description: >-
-            No report exists for this hash: the file was never uploaded, or its
-            static analysis failed. This answer has no body and costs a request.
-            A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
-            and costs nothing.
+            The analysis has finished. `dynamic` is empty when static analysis
+            extracted a configuration (so the file wasn't run) or when the
+            sandbox run was cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - sha256
+                  - dynamic
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  dynamic:
+                    type: array
+                    description: Every sandbox run of the file, oldest first.
+                    items:
+                      $ref: "#/components/schemas/DynamicRun"
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                dynamic:
+                  - sha256Hash: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                    machineId: 3f2b8c1e-0000-0000-0000-000000000000
+                    overallHeat: 10
+                    tags:
+                      - name: XWORM
+                        heat: 10
+                    configs:
+                      XWORM:
+                        C2s: example.com
+                        Ports: "8080"
+                    httpRequests: []
+                    dnsQueries:
+                      - hostName: example.com
+                    outboundConnectionsTCP:
+                      "4120133768000000000":
+                        - ip: 93.184.215.14
+                          port: 8080
+                          country: US
+                    outboundConnectionsUDP: {}
+                    processes:
+                      - pid: 4120
+                        path: C:\Users\Admin\Desktop\AccountGrabber.exe
+                        heat: 10
+                        timestamp: 133768000000000
+                        children: []
+                        fingerPrint: "4120133768000000000"
+                        parentFingerPrint: "812133767999000000"
+                        isSample: true
+                    indicators: {}
+                    flaggedFiles: []
+                    messages: []
+                    metadata:
+                      dynamicAnalysisDuration: "00:03:12.5000000"
+        "202":
+          $ref: "#/components/responses/StillRunning"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NoReport"
         "429":
           $ref: "#/components/responses/QuotaExceeded"
         "500":
@@ -287,6 +419,14 @@ paths:
               example:
                 error: API key not found or expired
 components:
+  parameters:
+    Hash:
+      name: hash
+      in: path
+      required: true
+      description: The file's SHA-256, 64 hexadecimal characters, in either case.
+      schema:
+        $ref: "#/components/schemas/Sha256"
   securitySchemes:
     apiKey:
       type: apiKey
@@ -657,6 +797,40 @@ components:
             folders. The rest is Windows' own activity. Missing in older
             reports.
   responses:
+    StillRunning:
+      description: >-
+        The analysis is still running, or its sandbox run is waiting for a
+        sandbox to come back (`DYNAMIC_ANALYSIS_DOWN`). Ask again later. See
+        [statuses](/analysis#statuses).
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - sha256
+              - status
+            properties:
+              sha256:
+                $ref: "#/components/schemas/Sha256"
+              status:
+                type: string
+                enum:
+                  - RESERVED
+                  - QUEUED_STATIC
+                  - HASHING
+                  - RUNNING_STATIC
+                  - QUEUED_DYNAMIC
+                  - RUNNING_DYNAMIC
+                  - DYNAMIC_ANALYSIS_DOWN
+          example:
+            sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+            status: RUNNING_DYNAMIC
+    NoReport:
+      description: >-
+        No report exists for this hash: the file was never uploaded, or its
+        static analysis failed. This answer has no body and costs a request.
+        A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
+        and costs nothing.
     InvalidApiKey:
       description: >-
         The `Authorization` header is missing, isn't an API key, or the key

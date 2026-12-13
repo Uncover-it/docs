@@ -10,6 +10,8 @@ description: Base URLs, authentication and conventions of the Uncover it API, an
 | [`POST /private/upload`](/api/upload) | Upload a file for analysis | 1 request |
 | [`wss://…/websocket?h={sha256}`](/api/websocket) | Track an analysis live | free |
 | [`GET /private/sample/{sha256}`](/api/report) | Get a file's status or report | 1 request |
+| [`GET /private/sample/{sha256}/static`](/api/static-report) | Get only the static report, before the sandbox run ends | 1 request |
+| [`GET /private/sample/{sha256}/dynamic`](/api/dynamic-report) | Get only the sandbox runs | 1 request |
 | [`GET /api/balance`](/api/balance) | Check your balance | free |
 
 The [OpenAPI document](https://github.com/Uncover-it/docs/blob/master/openapi.yaml) describes the HTTP endpoints, for code generators and API clients.

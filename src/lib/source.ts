@@ -19,6 +19,8 @@ const operationSlugs: Record<string, string> = {
   "get /api/balance": "balance",
   "post /private/upload": "upload",
   "get /private/sample/{hash}": "report",
+  "get /private/sample/{hash}/static": "static-report",
+  "get /private/sample/{hash}/dynamic": "dynamic-report",
 };
 
 /** The first paragraph of a Markdown description, for meta tags and search results. */

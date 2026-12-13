@@ -35,7 +35,7 @@ Some answers to [Upload a file](/api/upload) look like errors but tell you where
 | `202` with `"File was already analyzed!"` | A report already exists | [Get the report](/api/report) |
 | `400` with `"… was already uploaded and is in queue!"` | Someone else uploaded the same file and it's being analyzed | [Track it](/api/websocket) like your own upload |
 
-And from [Get a report](/api/report), a `202` means the analysis is still running: ask again later, or better, wait on the WebSocket.
+And a `202` from [Get a report](/api/report) or [Get the sandbox runs](/api/dynamic-report) means the analysis is still running, while one from [Get the static report](/api/static-report) means static analysis is. Ask again later, or better, wait on the WebSocket.
 
 ## Retrying
 

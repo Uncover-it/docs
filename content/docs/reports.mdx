@@ -17,7 +17,7 @@ A finished report has two parts:
 - `static` is the static analysis: the file's hashes, tags and extracted configurations.
 - `dynamic` is a list of sandbox runs, oldest first. It's empty when static analysis already extracted a configuration, or when the run was cancelled.
 
-[Get a report](/api/report) lists every field and its type. This page explains what they mean.
+[Get a report](/api/report) lists every field and its type. This page explains what they mean. You can also fetch each part alone: [the static report](/api/static-report), as soon as static analysis is done, and [the sandbox runs](/api/dynamic-report).
 
 <Callout type="error" title="Treat every string as hostile">
   Everything in a report comes from malware: file names, URLs, command lines, configuration values and response bodies. Escape it before you render it in HTML, and never open a URL from it or run a command line from it outside a sandbox.

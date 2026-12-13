@@ -41,7 +41,7 @@ If no sandbox can be reached, the file is parked as `DYNAMIC_ANALYSIS_DOWN` and 
 
 ## Statuses
 
-The [WebSocket](/api/websocket) sends these as they change, and [Get a report](/api/report) answers with the current one (`202`) until the analysis has finished.
+The [WebSocket](/api/websocket) sends these as they change, and [Get a report](/api/report) answers with the current one (`202`) until the analysis has finished. [Get the static report](/api/static-report) only does so until static analysis has finished: from `QUEUED_DYNAMIC` on, it answers with the static report.
 
 | Status | Final | Meaning |
 | --- | --- | --- |

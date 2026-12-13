@@ -2,5 +2,12 @@
   "title": "API reference",
   "icon": "Braces",
   "defaultOpen": true,
-  "pages": ["upload", "websocket", "report", "balance"]
+  "pages": [
+    "upload",
+    "websocket",
+    "report",
+    "static-report",
+    "dynamic-report",
+    "balance"
+  ]
 }
