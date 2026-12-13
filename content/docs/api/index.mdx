@@ -32,7 +32,7 @@ Send your API key in the `Authorization` header, as it is:
 Authorization: sk_0123456789abcdef0123456789abcdef0123456789abcdef
 ```
 
-There's no `Bearer` prefix. The WebSocket needs no key: don't put one in its URL, where it would end up in logs.
+There's no `Bearer` prefix. A request without the header never reaches the API: our firewall answers it with a `403` and an HTML page. The WebSocket needs no key: don't put one in its URL, where it would end up in logs.
 
 Call the API from your server. A key in a browser or an app you ship can be read and spent by anyone.
 

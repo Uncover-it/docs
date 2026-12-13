@@ -10,15 +10,16 @@ Errors come back as JSON with an `error` message, unless noted:
 { "error": "Invalid API key" }
 ```
 
-Use the status code to decide what to do. The messages are meant for people and may change.
+Use the status code to decide what to do, and check it before you parse the body: a `403` from our firewall is an HTML page. The messages are meant for people and may change.
 
 ## Status codes
 
 | Status | Meaning | Charged | What to do |
 | --- | --- | --- | --- |
 | `400` | The upload was refused: `Invalid file.` (unsupported type) or no `file` field. A `400` **with** `sha256` isn't an error, see [below](#answers-that-arent-errors) | Yes | Fix the request |
-| `401` | No key, a malformed key, or a key that doesn't exist or has expired | No | Check the `Authorization` header: the key alone, no `Bearer` |
-| `404` | No report for this hash (empty body), or `{"error": "Not found"}`: not a SHA-256, or a path or method the API doesn't have | Only with an empty body | Check the hash, or upload the file |
+| `401` | A malformed key, or a key that doesn't exist or has expired | No | Check the `Authorization` header: the key alone, no `Bearer` |
+| `403` | Our firewall blocked the request: there's no `Authorization` header, or the method and path aren't ones the API has. The body is an HTML page, not JSON | No | Send your key, and check the method and URL |
+| `404` | No report for this hash (empty body), or `{"error": "Not found"}`: the hash isn't a SHA-256, or the path after it isn't one the API has | Only with an empty body | Check the hash, or upload the file |
 | `413` | The file is larger than 100 MB | | Don't send it |
 | `429` | The key has no requests left | No | Wait for the subscription to renew, or [change plan](https://www.uncoverit.org/api) |
 | `500` | Something failed on our side. We're told automatically | Refunded | Retry later, and email us if it keeps happening |
@@ -40,5 +41,5 @@ And a `202` from [Get a report](/api/report) or [Get the sandbox runs](/api/dyna
 ## Retrying
 
 - Retry `500`, `502` and `503` with a growing delay. They're refunded, so retrying costs nothing until one succeeds.
-- Don't retry `400`, `401`, `413` or `429`: the same request gets the same answer.
+- Don't retry `400`, `401`, `403`, `413` or `429`: the same request gets the same answer.
 - A dropped WebSocket costs nothing to reopen. See [Track an analysis](/api/websocket#reconnecting).

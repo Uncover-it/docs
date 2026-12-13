@@ -36,7 +36,7 @@ API access is a monthly subscription. Pick a plan on the [API page](https://www.
 
 So a file costs **two requests**: one to upload it, and one to fetch its report once the WebSocket says the analysis is done. Polling the report instead costs a request every time you ask. Fetching the static report first and the sandbox runs later costs one more.
 
-A request that fails on our side (a `5xx` answer) is refunded. One refused because of the key (`401`), an empty balance (`429`) or a hash that isn't a SHA-256 (`404` with `{"error": "Not found"}`) isn't charged. A `404` with an empty body, meaning there's no report for that hash, is charged. See [Errors](/errors) for what every answer costs.
+A request that fails on our side (a `5xx` answer) is refunded. One blocked by our firewall (`403`, for example without a key), refused because of the key (`401`) or an empty balance (`429`), or with a hash that isn't a SHA-256 (`404` with `{"error": "Not found"}`) isn't charged. A `404` with an empty body, meaning there's no report for that hash, is charged. See [Errors](/errors) for what every answer costs.
 
 ## Analyze your first file
 

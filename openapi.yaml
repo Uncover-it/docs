@@ -103,6 +103,8 @@ paths:
                     error: Invalid file.
         "401":
           $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/Blocked"
         "413":
           description: The file is larger than 100 MB.
         "429":
@@ -180,6 +182,8 @@ paths:
           $ref: "#/components/responses/StillRunning"
         "401":
           $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/Blocked"
         "404":
           $ref: "#/components/responses/NoReport"
         "429":
@@ -267,6 +271,8 @@ paths:
                 status: RUNNING_STATIC
         "401":
           $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/Blocked"
         "404":
           $ref: "#/components/responses/NoReport"
         "429":
@@ -350,6 +356,8 @@ paths:
           $ref: "#/components/responses/StillRunning"
         "401":
           $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/Blocked"
         "404":
           $ref: "#/components/responses/NoReport"
         "429":
@@ -836,10 +844,15 @@ components:
         static analysis failed. This answer has no body and costs a request.
         A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
         and costs nothing.
+    Blocked:
+      description: >-
+        Our firewall blocked the request before it reached the API: there's
+        no `Authorization` header, or the method and path aren't ones the API
+        has. The body is an HTML page, not JSON. Not charged.
     InvalidApiKey:
       description: >-
-        The `Authorization` header is missing, isn't an API key, or the key
-        doesn't exist or has expired. Not charged.
+        The `Authorization` header isn't an API key, or the key doesn't exist
+        or has expired. Not charged.
       content:
         application/json:
           schema:
