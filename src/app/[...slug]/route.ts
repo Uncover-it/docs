@@ -1,45 +1,22 @@
-import { getLLMText, source } from "@/lib/source";
+import { docsLLMs } from "@/lib/llms";
 
-export const revalidate = false;
+// The Markdown files for agents: `/llms.txt`, `/llms-full.txt` and `<page>.md`.
+// Pages themselves are rendered by `[[...slug]]/page.tsx`.
+export const dynamic = "force-static";
 export const dynamicParams = false;
 
 export async function GET(
   _request: Request,
-  props: { params: Promise<{ slug: string[] }> },
+  props: RouteContext<"/[...slug]">,
 ) {
-  const params = await props.params;
-  const slug = [...params.slug];
+  const { slug } = await props.params;
+  const response = await docsLLMs.serve(`/${slug.join("/")}`);
 
-  // Only the `<page>.mdx` variant of a page is served here, the page itself is
-  // rendered by `[[...slug]]/page.tsx`.
-  const last = slug[slug.length - 1];
-  if (!last?.endsWith(".mdx")) {
-    return new Response("Not Found", { status: 404 });
-  }
-  slug[slug.length - 1] = last.slice(0, -".mdx".length);
-
-  // `/index.mdx` is the root page.
-  if (slug.length === 1 && slug[0] === "index") slug.length = 0;
-
-  const page = source.getPage(slug);
-  if (!page) {
-    return new Response("Not Found", { status: 404 });
-  }
-
-  return new Response(await getLLMText(page), {
-    headers: {
-      "Content-Type": "text/markdown; charset=utf-8",
-    },
-  });
+  return response ?? new Response("Not Found", { status: 404 });
 }
 
-export function generateStaticParams() {
-  return source.generateParams().map((param) => {
-    const slug = [...(param.slug ?? [])];
+export async function generateStaticParams() {
+  const files = await docsLLMs.files();
 
-    if (slug.length === 0) return { slug: ["index.mdx"] };
-
-    slug[slug.length - 1] += ".mdx";
-    return { slug };
-  });
+  return files.map((file) => ({ slug: file.slice(1).split("/") }));
 }

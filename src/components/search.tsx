@@ -10,25 +10,14 @@ import {
   SearchDialogOverlay,
   type SharedProps,
 } from "fumadocs-ui/components/dialog/search";
-import { useDocsSearch } from "fumadocs-core/search/client";
-import { useI18n } from "fumadocs-ui/contexts/i18n";
+import { useStaticSearch } from "fumadocs-core/search/client";
 
-export default function DefaultSearchDialog(props: SharedProps) {
-  const { locale } = useI18n(); // (optional) for i18n
-  // The index is built by `app/api/search/route.ts` with the same language, and
-  // the static client sets up the search engine from it on its own.
-  const { search, setSearch, query } = useDocsSearch({
-    type: "static",
-    locale,
-  });
+export default function StaticSearchDialog(props: SharedProps) {
+  // Searches in the browser, on the index `app/api/search/route.ts` exports at build time.
+  const search = useStaticSearch();
 
   return (
-    <SearchDialog
-      search={search}
-      onSearchChange={setSearch}
-      isLoading={query.isLoading}
-      {...props}
-    >
+    <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
@@ -36,7 +25,7 @@ export default function DefaultSearchDialog(props: SharedProps) {
           <SearchDialogInput />
           <SearchDialogClose />
         </SearchDialogHeader>
-        <SearchDialogList items={query.data !== "empty" ? query.data : null} />
+        <SearchDialogList />
       </SearchDialogContent>
     </SearchDialog>
   );

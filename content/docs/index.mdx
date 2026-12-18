@@ -1,29 +1,35 @@
 ---
 title: Overview
-description: API Documentation for Uncover it
+description: Uncover it analyzes malware and extracts its configuration. Use the API to do it from your own tools.
 icon: Info
 ---
 
-## Uncover it Developer Documentation
+import { Braces, Package, Rocket } from "lucide-react";
 
-Uncover it is aimed to be a **malware configuration extraction service**. We add new detections for malicious malware families and statically extract them (although dynamic is planned too).
+Uncover it is a malware analysis service. Give it an executable and it tells you which malware family it belongs to and extracts its **configuration**: the command-and-control servers, ports, encryption keys, mutexes, wallet addresses and bot tokens the malware was built with.
 
-Currently, we support more than **one hundred** families for backdoors / botnets / crypters / stealers etc.
+Every file goes through two stages:
 
-<Card title="Supported family list" description="List of everything we support currently" href="https://docs.google.com/spreadsheets/d/e/2PACX-1vT_cqemQbd98-linQIcnWTndl3fML-kuFJaFc-3EXt0rFsF9JRk2EaJXptCiF7764DQxah_9QeO5bh1/pubhtml"/>
+- **Static analysis** reads the file without running it. It hashes the file, matches it against our signatures, unpacks UPX and PyInstaller executables, and runs the configuration extractor of every family that matched. It usually takes well under a second.
+- **Dynamic analysis** runs the file in a sandbox for up to 10 minutes, but only when static analysis extracted no configuration. It records the processes, network traffic and suspicious behaviour, and extracts configurations from the files the malware writes and the memory it unpacks itself into.
 
-## Feature Requests / Bug Reports
+[How analysis works](/analysis) covers both stages and the statuses a file goes through.
 
-Although Uncover it isn't primarily open-source, if you want support for new families or have identified a bug, please open an issue at https://github.com/Uncover-it/bugs
+We detect more than one hundred families of stealers, RATs, backdoors, botnets, crypters and more, and keep adding new ones. See the [supported families](https://www.uncoverit.org/supported-malware).
 
-## Quick Links
+## The API
 
-<Card title="API" href="/api"/>
+The API lets you upload files and fetch their reports from your own code, without the website. API access is paid: see [Getting started](/getting-started) for plans and your first request.
 
-## Need Help?
+<Cards>
+  <Card icon={<Rocket />} title="Getting started" description="Get an API key and analyze your first file" href="/getting-started" />
+  <Card icon={<Braces />} title="API reference" description="Every endpoint, its parameters and answers" href="/api" />
+  <Card icon={<Package />} title="npm package" description="The official client for JavaScript and TypeScript" href="/packages/npm" />
+  <Card icon={<Package />} title="PyPI package" description="The official async client for Python" href="/packages/pypi" />
+</Cards>
 
-If you have questions or run into issues, don't hesitate to reach out to us at warfin@uncoverit.org or 144@uncoverit.org
+## Help and feedback
 
-<Callout type="info">
-  This documentation is regularly audited and updated to ensure accuracy.
-</Callout>
+- To request a family or report a bug, open an issue at [github.com/Uncover-it/bugs](https://github.com/Uncover-it/bugs).
+- For anything else, email [warfin@uncoverit.org](mailto:warfin@uncoverit.org) or [mel@uncoverit.org](mailto:mel@uncoverit.org).
+- [status.uncoverit.org](https://status.uncoverit.org) shows whether the service is up.
