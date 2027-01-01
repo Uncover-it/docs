@@ -121,11 +121,11 @@ if (data?.status === "DONE") {
 
 ### `exists(apiKey, file)`
 
-Whether a file was already uploaded (analyzed, or being analyzed). `file` is a `File`, a `Blob` or a SHA-256. It fetches the static report to find out, so it costs a request, and `upload` already tells you the same thing.
+Whether a file was already uploaded (analyzed, or being analyzed). `file` is a `File`, a `Blob` or a SHA-256. It fetches the static report to find out, so it costs a request when the answer is `true` and nothing when it's `false`. You don't need it before `upload`, which already tells you the same thing.
 
 ## Caching
 
-Each `report`, `staticReport` and `dynamicReport` call is a billed request, and so is the fetch at the end of each `waitFor…`. Finished reports never change, so you can keep them in memory and serve repeat calls for the same API key and hash without paying again:
+Each `report`, `staticReport` and `dynamicReport` call is a billed request, unless it returns `null`, and so is the fetch at the end of each `waitFor…`. Finished reports never change, so you can keep them in memory and serve repeat calls for the same API key and hash without paying again:
 
 ```ts
 await report(apiKey, sha256, { cache: true });

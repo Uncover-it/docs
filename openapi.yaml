@@ -122,7 +122,7 @@ paths:
       description: |-
         Get the analysis of a file by its SHA-256: its status while it's still running, or the static report and every sandbox run once it has finished.
 
-        Costs one request. A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
+        Costs one request, or nothing when there's no report for the hash (`404`). A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
 
         To get the static report while the sandbox run is still going, use [Get the static report](/api/static-report) instead.
 
@@ -201,7 +201,7 @@ paths:
       description: |-
         Get the static report of a file by its SHA-256, as soon as static analysis is done: usually within seconds of the upload, while the sandbox run may still be going.
 
-        Costs one request. A `202` means static analysis hasn't finished yet. Rather than polling, [wait on the WebSocket](/api/websocket) until it reports `QUEUED_DYNAMIC` or a later status, then call this once. Get the sandbox runs later with [Get the sandbox runs](/api/dynamic-report).
+        Costs one request, or nothing when there's no report for the hash (`404`). A `202` means static analysis hasn't finished yet. Rather than polling, [wait on the WebSocket](/api/websocket) until it reports `QUEUED_DYNAMIC` or a later status, then call this once. Get the sandbox runs later with [Get the sandbox runs](/api/dynamic-report).
 
         See [Reports](/reports) for what the fields mean.
       parameters:
@@ -290,7 +290,7 @@ paths:
       description: |-
         Get every sandbox run of a file by its SHA-256, once the whole analysis has finished. It's [Get a report](/api/report) without the static report: use it after [Get the static report](/api/static-report).
 
-        Costs one request. A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
+        Costs one request, or nothing when there's no report for the hash (`404`). A `202` means "ask again later" and a `200` is final, so rather than polling this, [wait on the WebSocket](/api/websocket) (which is free) for a final status and call this once.
 
         See [Reports](/reports#processes) for what the fields mean.
       parameters:
@@ -841,8 +841,8 @@ components:
     NoReport:
       description: >-
         No report exists for this hash: the file was never uploaded, or its
-        static analysis failed. This answer has no body and costs a request.
-        A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
+        static analysis failed. This answer has no body, and the request is
+        refunded. A `404` with `{"error": "Not found"}` means `hash` isn't a SHA-256,
         and costs nothing.
     Blocked:
       description: >-

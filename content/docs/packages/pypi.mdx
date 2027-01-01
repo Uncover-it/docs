@@ -112,7 +112,7 @@ if report is not None and report.done:
 
 ### `check_balance()`
 
-Fetches the requests left on the key, for free, and updates `client.requests_left` and `client.expiration_date`. The client also counts down `requests_left` itself on every upload and report fetch.
+Fetches the requests left on the key, for free, and updates `client.requests_left` and `client.expiration_date`. The client also counts down `requests_left` itself on every upload and report fetch, including the ones the API refunds, so call this for the exact number.
 
 ### Helpers
 
