@@ -18,6 +18,7 @@ const docs = defineDocs({
 const operationSlugs: Record<string, string> = {
   "get /api/balance": "balance",
   "post /private/upload": "upload",
+  "get /private/sample/{hash}/exists": "exists",
   "get /private/sample/{hash}": "report",
   "get /private/sample/{hash}/static": "static-report",
   "get /private/sample/{hash}/dynamic": "dynamic-report",

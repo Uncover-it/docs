@@ -21,7 +21,7 @@ paths:
       description: |-
         Upload a file for analysis. The server computes its SHA-256 and queues it: use that hash to [track the analysis](/api/websocket) and to [get the report](/api/report).
 
-        Costs one request. There's no need to check whether a file was already uploaded: when it was, the answer says so and carries the hash.
+        Costs one request. When the file was already uploaded, the answer says so and carries the hash. To find that out without spending a request, [check for the file](/api/exists) first.
 
         Accepted files are Windows executables and DLLs (PE), Linux executables (ELF) and Windows Installer packages (MSI), up to 100 MB. The type is read from the file's contents, not its name.
       requestBody:
@@ -111,6 +111,55 @@ paths:
           $ref: "#/components/responses/QuotaExceeded"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /private/sample/{hash}/exists:
+    get:
+      summary: Check for a file
+      operationId: checkSample
+      description: |-
+        Find out whether we already have a file, by its SHA-256, before you upload it.
+
+        Free: it doesn't cost a request, and it works with any valid key, even one with no requests left. It only answers yes or no. To get the analysis, use [Get a report](/api/report).
+
+        When `exists` is `true`, don't upload the file: [wait on the WebSocket](/api/websocket) if it may still be running, then get its report. When it's `false`, [upload it](/api/upload).
+      parameters:
+        - $ref: "#/components/parameters/Hash"
+      responses:
+        "200":
+          description: >-
+            `exists` is `true` when the file was analyzed, is being analyzed,
+            or is being uploaded on the website right now. It's `false` when
+            the file was never uploaded, or when its static analysis failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - sha256
+                  - exists
+                properties:
+                  sha256:
+                    $ref: "#/components/schemas/Sha256"
+                  exists:
+                    type: boolean
+              example:
+                sha256: 2c2751b069c34f810f152dd13b6c527d20d1ac6552f2ea702da1c1fb7b0c505b
+                exists: true
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/Blocked"
+        "404":
+          description: "`hash` isn't a SHA-256. A file we don't have is a `200` with `exists` set to `false`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Not found
         "502":
           $ref: "#/components/responses/Unavailable"
         "503":

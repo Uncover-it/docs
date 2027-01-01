@@ -121,7 +121,7 @@ if (data?.status === "DONE") {
 
 ### `exists(apiKey, file)`
 
-Whether a file was already uploaded (analyzed, or being analyzed). `file` is a `File`, a `Blob` or a SHA-256. It fetches the static report to find out, so it costs a request when the answer is `true` and nothing when it's `false`. You don't need it before `upload`, which already tells you the same thing.
+Whether a file was already uploaded (analyzed, or being analyzed). `file` is a `File`, a `Blob` or a SHA-256. It fetches the static report to find out, so it costs a request when the answer is `true` and nothing when it's `false`. You don't need it before `upload`, which already tells you the same thing. To check for free in both cases, call [`/exists`](/api/exists) yourself.
 
 ## Caching
 

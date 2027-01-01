@@ -3,6 +3,7 @@
   "icon": "Braces",
   "defaultOpen": true,
   "pages": [
+    "exists",
     "upload",
     "websocket",
     "report",

@@ -7,6 +7,7 @@ description: Base URLs, authentication and conventions of the Uncover it API, an
 
 | Endpoint | | Cost |
 | --- | --- | --- |
+| [`GET /private/sample/{sha256}/exists`](/api/exists) | Check whether we have a file | free |
 | [`POST /private/upload`](/api/upload) | Upload a file for analysis | 1 request |
 | [`wss://…/websocket?h={sha256}`](/api/websocket) | Track an analysis live | free |
 | [`GET /private/sample/{sha256}`](/api/report) | Get a file's status or report | 1 request, free on a `404` |

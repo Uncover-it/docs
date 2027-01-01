@@ -29,6 +29,7 @@ API access is a monthly subscription. Pick a plan on the [API page](https://www.
 
 | Call | Cost |
 | --- | --- |
+| [Check whether we have a file](/api/exists) | free |
 | [Upload a file](/api/upload) | 1 request |
 | [Get a report](/api/report), or only [its static](/api/static-report) or [its dynamic](/api/dynamic-report) part | 1 request |
 | Ask for a report that doesn't exist (`404`) | free |
@@ -37,7 +38,7 @@ API access is a monthly subscription. Pick a plan on the [API page](https://www.
 
 So a file costs **two requests**: one to upload it, and one to fetch its report once the WebSocket says the analysis is done. Polling the report instead costs a request every time you ask. Fetching the static report first and the sandbox runs later costs one more.
 
-To check whether we already have a file, ask for its report by SHA-256: if we don't, the answer is a `404` with an empty body and the request is refunded, so an unknown file still costs two requests in total. If we do, one request gets you its report, or its status while it's still being analyzed, and there's nothing to upload. You need at least one request left on the key to ask.
+To find out whether we already have a file, [check for it](/api/exists) by its SHA-256. That's free, whatever the answer. If we have it, there's nothing to upload and its report costs one request. Asking for a report we don't have is refunded too, but the key needs at least one request left to ask.
 
 A request that fails on our side (a `5xx` answer) is refunded too. One blocked by our firewall (`403`, for example without a key), refused because of the key (`401`) or an empty balance (`429`), or with a hash that isn't a SHA-256 (`404` with `{"error": "Not found"}`) isn't charged. See [Errors](/errors) for what every answer costs.
 
