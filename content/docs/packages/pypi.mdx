@@ -110,9 +110,13 @@ if report is not None and report.done:
 
 [Gets the sandbox runs](/api/dynamic-report) once, as a `DynamicResult`. `done` is `True` once the whole analysis has ended. It returns `None` in the same cases as `fetch_report`.
 
+### `exists(hash)`
+
+[Checks whether a file was already uploaded](/api/exists) (analyzed, or being analyzed), for free. Hash the file with `sha256_checksum` first. New in version 1.1.0.
+
 ### `check_balance()`
 
-Fetches the requests left on the key, for free, and updates `client.requests_left` and `client.expiration_date`. The client also counts down `requests_left` itself on every upload and report fetch, including the ones the API refunds, so call this for the exact number.
+Fetches the requests left on the key, for free, and updates `client.requests_left` and `client.expiration_date`. The client also counts down `requests_left` itself on every upload and report fetch the API charges for. Before version 1.1.0 it counted refunded ones too.
 
 ### Helpers
 
